@@ -15,12 +15,23 @@ jobs:
       - name: Extract ZIP file
         run: |
           unzip -o "*.zip" -d extracted
-          if [ -f "extracted/gradlew" ]; then
-            cp -r extracted/* .
+          echo "=== Struktur isi ZIP ==="
+          find extracted -maxdepth 4
+          GRADLEW_PATH=$(find extracted -name "gradlew" | head -n 1)
+          if [ -n "$GRADLEW_PATH" ]; then
+            PROJECT_DIR=$(dirname "$GRADLEW_PATH")
+            cp -r "$PROJECT_DIR"/* .
           else
-            SUBDIR=$(find extracted -maxdepth 2 -name "gradlew" -printf "%h\n" | head -n 1)
-            if [ -n "$SUBDIR" ]; then
-              cp -r "$SUBDIR"/* .
+            SETTINGS_FILE=$(find extracted -name "settings.gradle*" | head -n 1)
+            if [ -n "$SETTINGS_FILE" ]; then
+              PROJECT_DIR=$(dirname "$SETTINGS_FILE")
+              cp -r "$PROJECT_DIR"/* .
+            else
+              BUILD_FILE=$(find extracted -name "build.gradle*" | awk '{ print length, $0 }' | sort -n | cut -d" " -f2- | head -n 1)
+              if [ -n "$BUILD_FILE" ]; then
+                PROJECT_DIR=$(dirname "$BUILD_FILE")
+                cp -r "$PROJECT_DIR"/* .
+              fi
             fi
           fi
 
@@ -30,14 +41,21 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
+      - name: Setup Gradle if gradlew is missing
+        if: hashFiles('gradlew') == ''
+        uses: gradle/actions/setup-gradle@v4
 
       - name: Build Debug APK
-        run: ./gradlew assembleDebug
+        run: |
+          if [ -f "gradlew" ]; then
+            chmod +x gradlew
+            ./gradlew assembleDebug
+          else
+            gradle assembleDebug
+          fi
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: TapClean-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: "**/build/outputs/apk/debug/*.apk"
